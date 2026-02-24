@@ -1,0 +1,14 @@
+{
+    "default_model": "gemini-2.5-flash",
+    "models": {
+        "gemini-2.5-flash": {
+            "api_url": "https://i.compin.net/v1/chat/completions",
+            "type": "openai-chat"
+        },
+        "gemini-1.5-pro-latest": {
+            "api_url": "https://i.compin.net/v1/chat/completions",
+            "type": "openai-chat"
+        }
+    },
+    "version": "2.1.0"
+}

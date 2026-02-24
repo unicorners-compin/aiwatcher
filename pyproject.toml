@@ -1,0 +1,18 @@
+[project]
+name = "aiprojectwatch"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "boto3>=1.42.47",
+    "minio>=7.2.20",
+    "paramiko>=4.0.0",
+    "requests>=2.32.5",
+    "feedparser>=6.0.11",
+    "Markdown>=3.6",
+    "fastapi>=0.129.0",
+    "uvicorn>=0.40.0",
+    "sqlalchemy>=2.0.46",
+    "httpx>=0.28.1",
+]

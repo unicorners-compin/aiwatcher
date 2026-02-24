@@ -1,0 +1,94 @@
+#!/bin/bash
+
+# --- 帮助信息函数 ---
+function show_help {
+  echo -e "\033[36m🚀 Compin AI Git 助手 (gcp)\033[0m"
+  echo "--------------------------------------------------"
+  echo "用法: gcp [选项] [提示词]"
+  echo ""
+  echo "功能: 自动执行 git add .，通过 AI 分析 Diff 并生成包含“变更/分析/影响”"
+  echo "      三段式结构的专业提交信息，最后执行 commit 和 push。"
+  echo ""
+  echo "选项:"
+  echo "  -h, --help    显示此帮助信息"
+  echo ""
+  echo "参数:"
+  echo "  提示词        (可选) 提供给 AI 的背景描述。例如: '优化算法' 或 'fix: 内存溢出'"
+  echo ""
+  echo "示例:"
+  echo "  gcp                       # 全自动分析并提交"
+  echo "  gcp \"重构发送逻辑\"         # 结合用户提示生成更精准的消息"
+  echo ""
+  echo "依赖: aichat (需配置 newapi:gemini-2.5-flash)"
+  echo "--------------------------------------------------"
+}
+
+# 处理帮助参数
+if [[ "$1" == "-h" ]] || [[ "$1" == "--help" ]]; then
+  show_help
+  exit 0
+fi
+
+# 检查当前是否在 git 仓库
+if ! git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+  echo "❌ 错误: 当前不在 Git 仓库中。"
+  exit 1
+fi
+
+# 获取用户提示（可选）
+USER_HINT="$*"
+if [ -z "$USER_HINT" ]; then
+  USER_HINT="常规更新"
+fi
+
+echo "🔍 正在检查代码变动..."
+git add .
+
+# 获取 diff
+DIFF=$(git diff --cached)
+
+if [ -z "$DIFF" ]; then
+  echo "✨ 没有检测到代码变动，无需提交。"
+  exit 0
+fi
+
+echo "🧠 正在生成深度结构化提交信息..."
+
+# 优化 Prompt
+COMMIT_MSG=$(echo "$DIFF" | ~/.local/bin/aichat --model newapi:gemini-2.5-flash \
+  "你是一个资深代码审计师。请根据 Diff 生成一个结构化、专业的中文 Commit Message。
+  
+  ### 格式要求：
+  第一行：<type>(<scope>): <简短描述>
+  (空行)
+  - 变更: <用一句话概括核心修改点>
+  - 分析: <用一句话解释修改原因或技术细节>
+  - 影响: <用一句话说明对系统的潜在影响或兼容性提示>
+
+  ### 约束：
+  1. 语言：中文
+  2. <type> 只能是: feat, fix, docs, style, refactor, perf, test, chore
+  3. 每一项内容必须精炼，拒绝废话。
+  4. 不要包含 Markdown 代码块标记。
+
+  用户提示：$USER_HINT")
+
+# 清理格式
+COMMIT_MSG=$(echo "$COMMIT_MSG" | sed 's/```//g' | sed 's/^commit message://I' | sed 's/^提交信息：//' | tr -d '\r')
+
+echo "----------------------------------------"
+echo -e "\033[36m$COMMIT_MSG\033[0m"
+echo "----------------------------------------"
+
+read -p "🚀 确认提交并推送? (y/n): " CONFIRM
+if [[ "$CONFIRM" =~ ^[Yy]$ ]]; then
+  TMP_MSG_FILE=$(mktemp)
+  echo "$COMMIT_MSG" > "$TMP_MSG_FILE"
+  git commit -F "$TMP_MSG_FILE"
+  rm "$TMP_MSG_FILE"
+  echo "📤 正在推送..."
+  git push
+  echo "✅ 完成！"
+else
+  echo "🚫 已取消。"
+fi

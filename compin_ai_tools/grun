@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+import sys
+import subprocess
+import os
+import shutil
+import socket
+import json
+from datetime import datetime
+from pathlib import Path
+
+# 设置项目根目录以便导入 config
+PROJECT_ROOT = "/home/zyren/AIprojectwatch"
+sys.path.append(PROJECT_ROOT)
+
+def show_help():
+    help_text = """
+\033[36m🧪 Compin 实验分析与归档助手 (grun)\033[0m
+--------------------------------------------------
+用法: grun <脚本.py> [脚本参数...]
+
+功能:
+  1. 准备隔离的运行目录 (run_dir)。
+  2. 实时执行仿真脚本并捕获所有日志。
+  3. 调用 Gemini 2.5 Flash 进行深度结果分析。
+  4. 自动将代码、日志和 AI 报告归档至实验室 MinIO 存储。
+
+选项:
+  -h, --help    显示此帮助信息
+
+示例:
+  grun train.py --batch_size 32
+  grun test_network.py --topology tree
+
+提示:
+  运行产生的 README.md 会包含 AI 对算法逻辑和实验结果的深度洞察。
+--------------------------------------------------
+    """
+    print(help_text)
+
+# 处理帮助参数
+if len(sys.argv) < 2 or sys.argv[1] in ["-h", "--help"]:
+    show_help()
+    sys.exit(0)
+
+try:
+    from minio import Minio
+    import config
+except ImportError as e:
+    print(f"❌ 依赖缺失: {e}")
+    sys.exit(1)
+
+def analyze_experiment_with_aichat(script_name, code_content, run_output, run_dir):
+    print("🧠 正在调用 AI 进行深度实验分析 (Gemini 2.5 Flash)...")
+    prompt = f"""
+    你是一个 Compin 实验室的高级科研专家。请针对以下实验生成一份结构化、有深度的 README.md 报告。
+
+    ### 格式要求：
+    # 实验报告: {script_name} ({datetime.now().strftime('%Y-%m-%d')})
+
+    ## 1. 核心逻辑与算法分析
+    - 目标: <简述脚本的科研目标>
+    - 逻辑: <分析代码的核心算法逻辑>
+
+    ## 2. 实验参数与环境变量
+    - 关键参数: <列表说明提取出的核心参数及取值>
+    - 运行环境: <主机名: {socket.gethostname()}>
+
+    ## 3. 运行结果与结论 (Insight)
+    - 状态: <成功/失败/异常分析>
+    - 数据洞察: <从日志中提取关键指标，并分析其背后的物理/数学含义>
+    - 结论: <实验结果是否符合预期？解决了什么问题？>
+
+    ## 4. 改进建议与下阶段计划
+    - 漏洞/瓶颈: <指出代码或配置中的潜在问题>
+    - 下步建议: <基于当前结果，下一步该做什么？>
+
+    ### 原始数据：
+    [代码片段]
+    {code_content[:8000]}
+    [运行日志]
+    {run_output[:5000]}
+    """
+    try:
+        result = subprocess.run(
+            ["/home/zyren/.local/bin/aichat", "--model", "newapi:gemini-2.5-flash"],
+            input=prompt, capture_output=True, text=True, encoding='utf-8', timeout=180
+        )
+        if result.returncode == 0:
+            with open(run_dir / "README.md", "w", encoding="utf-8") as f:
+                f.write(result.stdout.strip())
+            print(f"✅ 深度实验报告已生成。")
+        else:
+            print(f"❌ AI 分析失败: {result.stderr}")
+    except Exception as e:
+        print(f"❌ 调用 aichat 异常: {e}")
+
+def upload_to_minio(run_dir: Path, simulation_name: str):
+    m_cfg = {
+        "endpoint": config.MINIO_ENDPOINT.replace("http://", "").replace("https://", ""),
+        "access_key": config.MINIO_ACCESS_KEY,
+        "secret_key": config.MINIO_SECRET_KEY,
+        "bucket": config.BUCKET_SIM,
+        "secure": config.MINIO_SECURE
+    }
+    try:
+        client = Minio(m_cfg["endpoint"], access_key=m_cfg["access_key"], secret_key=m_cfg["secret_key"], secure=m_cfg["secure"])
+        repo_name = os.path.basename(os.getcwd())
+        ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+        run_prefix = f"{repo_name}/{ts}"
+        for f_path in run_dir.iterdir():
+            if f_path.is_file():
+                client.fput_object(m_cfg["bucket"], f"{run_prefix}/{f_path.name}", str(f_path))
+        print(f"☁️  数据归档成功: {m_cfg['bucket']}/{run_prefix}/")
+    except Exception as e:
+        print(f"⚠️ MinIO 上传失败: {e}")
+
+def main():
+    script_path = Path(sys.argv[1]).resolve()
+    if not script_path.exists():
+        print(f"❌ 找不到脚本: {script_path}")
+        sys.exit(1)
+        
+    run_dir = Path("run_dir").resolve()
+    if run_dir.exists(): shutil.rmtree(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    
+    print(f"🚀 [AutoRun] 启动: {script_path.name}")
+    env = os.environ.copy()
+    env["EXPERIMENT_RUN_DIR"] = str(run_dir)
+    
+    try:
+        cmd = [sys.executable, str(script_path)] + sys.argv[2:]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, env=env)
+        run_output = res.stdout + "\n" + res.stderr
+        with open(run_dir / "run.log", "w", encoding="utf-8") as f: f.write(run_output)
+    except Exception as e:
+        run_output = str(e)
+        
+    try:
+        with open(script_path, "r", encoding="utf-8") as f: code_content = f.read()
+    except: code_content = ""
+
+    analyze_experiment_with_aichat(script_path.name, code_content, run_output, run_dir)
+    upload_to_minio(run_dir, f"AutoRun_{script_path.stem}")
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,22 @@
+# This is an example configuration file
+# To learn more, see the full config.yaml reference: https://docs.continue.dev/reference
+
+name: "Example Config"
+version: 1.0.0
+schema: v1
+
+# Define which models can be used
+# https://docs.continue.dev/customization/models
+models:
+  - name: "Compin AI (Gemini)"
+    provider: openai
+    model: gemini-2.5-flash
+    apiKey: sk-OIERBcF5QnxQqsbgVRsZDsSZjmMnpbPzdwjAfcyYXpXrgxA9
+    apiBase: "http://192.168.0.5:3002/v1"
+
+# MCP Servers that Continue can access
+# https://docs.continue.dev/customization/mcp-tools
+mcpServers:
+  - uses: anthropic/memory-mcp
+
+
